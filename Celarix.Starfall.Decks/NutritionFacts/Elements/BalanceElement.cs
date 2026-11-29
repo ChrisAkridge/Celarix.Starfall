@@ -22,7 +22,7 @@ namespace Celarix.Starfall.Decks.NutritionFacts.Elements
         private static readonly SColor _panFill = new(60, 66, 84, 255);
         private static readonly SColor _labelColor = SColor.White;
         private static readonly SColor _revealColor = new(255, 214, 64, 255);
-        private static readonly SFont _labelFont = new SFontFamily("Cambria Math", 40f);
+        private static readonly SFont _labelFont = new SFontFamily("Cambria Math", 32f);
 
         public SPointF Pivot { get; set; }
         public double Scale { get; set; } = 1d;
@@ -93,7 +93,7 @@ namespace Celarix.Starfall.Decks.NutritionFacts.Elements
             target.DrawPath(bowl, new SPathStyle(_panFill.WithOpacity(Opacity), metal, 4 * Scale, SStrokeCap.Round, SStrokeJoin.Round));
 
             // The label sits just above the rim, as if it were the thing being weighed.
-            var font = _labelFont.WithSize((float)(40 * Scale));
+            var font = _labelFont.WithSize((float)(32 * Scale));
             var labelBounds = new SRectF(beamEnd.X - halfWidth * 1.4d, panY - 56 * Scale, halfWidth * 2.8d, 50 * Scale);
             if (reveal < 1d)
             {

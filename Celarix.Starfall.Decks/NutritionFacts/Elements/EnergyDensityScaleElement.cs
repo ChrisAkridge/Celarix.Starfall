@@ -7,7 +7,9 @@ namespace Celarix.Starfall.Decks.NutritionFacts.Elements
     /// <summary>
     /// A horizontal energy-density axis from 0 to <see cref="MaximumCaloriesPerGram"/> Cal/g with
     /// labeled reference foods above it. <see cref="Reveal"/> runs from 0 to 1: the axis traces in
-    /// over the first part, then the references stagger in left to right.
+    /// over the first part, then the references stagger in left to right, slowly at first and then
+    /// faster, like a take-off. A marker line can then drop from <see cref="MarkerTopY"/> straight
+    /// down to <see cref="MarkerValue"/> on the axis as <see cref="MarkerProgress"/> goes from 0 to 1.
     /// </summary>
     public sealed class EnergyDensityScaleElement : AtriaElement
     {
@@ -21,6 +23,7 @@ namespace Celarix.Starfall.Decks.NutritionFacts.Elements
 
         private static readonly SColor _axisColor = new(200, 205, 215, 255);
         private static readonly SColor _referenceColor = new(150, 200, 255, 255);
+        private static readonly SColor _markerColor = new(255, 140, 60, 255);
         private static readonly SFont _numberFont = new SFontFamily("Cambria Math", 30f);
         private static readonly SFont _unitFont = new SFontFamily("Cambria Math", 32f);
         private static readonly SFont _referenceFont = new SFontFamily("Arial", 26f);
@@ -31,6 +34,9 @@ namespace Celarix.Starfall.Decks.NutritionFacts.Elements
         public SPointF Origin { get; set; }
         public double Length { get; set; } = 1000d;
         public double Reveal { get; set; }
+        public double MarkerValue { get; set; }
+        public double MarkerTopY { get; set; }
+        public double MarkerProgress { get; set; }
 
         public EnergyDensityScaleElement(string atriaIdString, IReadOnlyList<Reference> references)
         {
@@ -63,11 +69,13 @@ namespace Celarix.Starfall.Decks.NutritionFacts.Elements
                     SAngle.Zero, Alignment.LeftCenter);
             }
 
-            // References stagger in after the axis: item n starts n intervals after the first.
+            // References stagger in after the axis. Start times follow a square root, so the gaps
+            // between them shrink and the last few arrive quickly.
             var staggerSpan = 1d - AxisTraceShare - ReferenceFadeShare;
             for (var i = 0; i < _references.Count; i++)
             {
-                var start = AxisTraceShare + (_references.Count > 1 ? staggerSpan * i / (_references.Count - 1) : 0d);
+                var fraction = _references.Count > 1 ? (double)i / (_references.Count - 1) : 0d;
+                var start = AxisTraceShare + staggerSpan * Math.Sqrt(fraction);
                 var appear = Math.Clamp((Reveal - start) / ReferenceFadeShare, 0d, 1d);
                 if (appear <= 0d) { continue; }
 
@@ -75,9 +83,22 @@ namespace Celarix.Starfall.Decks.NutritionFacts.Elements
                 var x = XFor(reference.CaloriesPerGram);
                 var leader = _leaderHeights[i % _leaderHeights.Length] * appear;
                 var color = _referenceColor.WithOpacity(Opacity * appear);
-                target.DrawLine(new SPointF(x, Origin.Y), new SPointF(x, Origin.Y - leader), color, 2f);
+                // Leaders are fainter than the labels, so they read as pointers rather than text.
+                target.DrawLine(new SPointF(x, Origin.Y), new SPointF(x, Origin.Y - leader), color.WithOpacity(Opacity * appear * 0.5d), 2f);
                 target.DrawEllipse(new SPointF(x, Origin.Y), new SSizeF(12, 12), color, SPaintStyle.Fill);
                 target.DrawText(reference.Name, _referenceFont, new SRectF(x - 110, Origin.Y - leader - 36, 220, 32), color, SAngle.Zero);
+            }
+
+            if (MarkerProgress > 0d)
+            {
+                var x = XFor(MarkerValue);
+                var marker = _markerColor.WithOpacity(Opacity);
+                var bottom = MarkerTopY + (Origin.Y - MarkerTopY) * MarkerProgress;
+                target.DrawLine(new SPointF(x, MarkerTopY), new SPointF(x, bottom), marker, 5f);
+                if (MarkerProgress >= 1d)
+                {
+                    target.DrawEllipse(new SPointF(x, Origin.Y), new SSizeF(20, 20), marker, SPaintStyle.Fill);
+                }
             }
         }
     }
