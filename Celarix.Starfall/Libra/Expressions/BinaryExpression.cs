@@ -45,7 +45,6 @@ namespace Celarix.Starfall.Libra.Expressions
             var left = Left.Layout(context);
             var right = Right.Layout(context);
             var op = TextExpression.LayoutText(context, Operator, ForegroundColor, BackgroundColor, Id.RenderableKey("operator"));
-            Console.WriteLine($"In BinaryExpression.Layout: left={left.Bounds}, right={right.Bounds}, op={op.Size}, op id={Id.RenderableKey("operator")}");
 
             // TOIMPROVE
             var commonAxisY = Math.Max(

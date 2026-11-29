@@ -18,15 +18,17 @@ namespace Celarix.Starfall.Libra.Renderables
             return new LibraTextRenderable(Key, Text, Font, ForegroundColor, BackgroundColor)
             {
                 Position = Position,
-                Size = Size
+                Size = Size,
+                Opacity = Opacity
             };
         }
 
-        public override void RenderAt(IRenderTarget target, SPointF position, double scaleFactor)
+        public override void RenderAt(IRenderTarget target, SPointF position, double scaleFactor, double opacity = 1d)
         {
             var newBounds = new SRectF(position, Size * scaleFactor);
-            target.DrawRectangle(newBounds, BackgroundColor.WithOpacity(Opacity), SPaintStyle.Fill, SAngle.Zero);
-            target.DrawTextDirectly(Text, Font.WithSize((Font.Size ?? 12f) * (float)scaleFactor), newBounds, ForegroundColor.WithOpacity(Opacity), SAngle.Zero);
+            var effectiveOpacity = Opacity * opacity;
+            target.DrawRectangle(newBounds, BackgroundColor.WithOpacity(effectiveOpacity), SPaintStyle.Fill, SAngle.Zero);
+            target.DrawTextDirectly(Text, Font.WithSize((Font.Size ?? 12f) * (float)scaleFactor), newBounds, ForegroundColor.WithOpacity(effectiveOpacity), SAngle.Zero);
         }
     }
 }

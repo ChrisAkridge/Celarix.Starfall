@@ -42,7 +42,6 @@ namespace Celarix.Starfall.Libra.Expressions
 
             var operand = Operand.Layout(context);
             var op = TextExpression.LayoutText(context, Operator, ForegroundColor, BackgroundColor, Id.RenderableKey("operator"));
-            Console.WriteLine($"In UnaryPostfixExpression.Layout: operand={operand.Bounds}, op={op.Size}, op id={Id.RenderableKey("operator")}");
 
             // TOIMPROVE
             var commonAxisY = Math.Max(

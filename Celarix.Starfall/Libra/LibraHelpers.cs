@@ -47,6 +47,25 @@ namespace Celarix.Starfall.Libra
             }
         }
 
+        public static IEnumerable<LibraPathCommand> Scale(this IEnumerable<LibraPathCommand> libraPathCommands,
+            double scaleFactor)
+        {
+            foreach (var command in libraPathCommands)
+            {
+                yield return command switch
+                {
+                    MoveTo m => new MoveTo(m.X * scaleFactor, m.Y * scaleFactor),
+                    LineTo l => new LineTo(l.X * scaleFactor, l.Y * scaleFactor),
+                    QuadraticTo q => new QuadraticTo(q.ControlX * scaleFactor, q.ControlY * scaleFactor,
+                        q.X * scaleFactor, q.Y * scaleFactor),
+                    CubicTo c => new CubicTo(c.Control1X * scaleFactor, c.Control1Y * scaleFactor,
+                        c.Control2X * scaleFactor, c.Control2Y * scaleFactor, c.X * scaleFactor, c.Y * scaleFactor),
+                    ClosePath => new ClosePath(),
+                    _ => throw new NotSupportedException($"Unsupported command type: {command.GetType().Name}")
+                };
+            }
+        }
+
         public static IEnumerable<SPathCommand> ToSPathCommands(this IEnumerable<LibraPathCommand> libraPathCommands)
         {
             foreach (var command in libraPathCommands)

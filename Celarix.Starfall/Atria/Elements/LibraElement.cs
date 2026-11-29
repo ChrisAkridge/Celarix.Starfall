@@ -39,11 +39,23 @@ namespace Celarix.Starfall.Atria.Elements
         public SFont BaseFont { get; set; }
         public double ScaleFactor { get; set; }
 
+        /// <summary>
+        /// Gets the expression currently shown. During a transform animation, this is still the
+        /// expression being transformed from.
+        /// </summary>
+        public LibraExpression Expression => _root;
+
+        /// <summary>
+        /// Gets whether a transform animation is running.
+        /// </summary>
+        public bool IsTransforming => _state == ExpressionLayoutState.AnimatingTransform;
+
         public LibraElement(LibraExpression root, SFont baseFont, string atriaIdString)
         {
             _root = root;
             BaseFont = baseFont;
             ScaleFactor = 1d;
+            Opacity = 1d;
             _renderables = Array.Empty<LibraRenderable>();
             _state = ExpressionLayoutState.Dirty;
             _metrics = new LibraMetrics
@@ -75,19 +87,41 @@ namespace Celarix.Starfall.Atria.Elements
             base.Update(frameTime);
         }
 
+        protected override void OnAttached()
+        {
+            // Lay out right away so Size (and so anchoring and Bounds) is right before the first frame.
+            UpdateRenderables(Slide!.MeasurementService);
+        }
+
         public override void Render(IRenderTarget target)
         {
-            // Apply the scaling factor.
-            var scaledTotalBounds = new SRectF(SPointF.Zero, _layoutSize * ScaleFactor);
+            if (Opacity <= 0d) { return; }
 
-            // Figure out where to move the renderables based on the current position of this element.
-            var anchoredPosition = scaledTotalBounds.GetEdgePoint(AnchoredPosition ?? Alignment.TopLeft);
-            var offset = Position - anchoredPosition;
+            // Size tracks the scaled layout, so Position is already the top-left corner whatever the anchor.
+            Size = _layoutSize * ScaleFactor;
+            var offset = Position;
 
             foreach (var renderable in _renderables)
             {
                 var scaledPosition = (renderable.Position * ScaleFactor) + offset;
-                renderable.RenderAt(target, scaledPosition, ScaleFactor);
+                renderable.RenderAt(target, scaledPosition, ScaleFactor, Opacity);
+            }
+        }
+
+        /// <summary>
+        /// Shows a new expression immediately, finishing any transform animation first.
+        /// </summary>
+        public void SetExpression(LibraExpression root)
+        {
+            if (_state == ExpressionLayoutState.AnimatingTransform)
+            {
+                Animations.ForceFinishAll();
+            }
+            _root = root;
+            _state = ExpressionLayoutState.Dirty;
+            if (Slide != null)
+            {
+                UpdateRenderables(Slide.MeasurementService);
             }
         }
 
@@ -98,31 +132,47 @@ namespace Celarix.Starfall.Atria.Elements
                 return;
             }
 
-            var context = new LibraRenderingContext(measurementService, BaseFont, _metrics, FenceRenderingMode.Procedural);
-            var layout = _root.Layout(context);
+            var layout = _root.Layout(CreateRenderingContext(measurementService));
             _renderables = layout.Renderables;
             _layoutSize = layout.Bounds.Size;
+            Size = _layoutSize * ScaleFactor;
             LibraExpression.IdsAreUniqueOrThrow(_root);
             _state = ExpressionLayoutState.Clean;
         }
 
 
         // Transforms and Animations
-        public void TransformAnimate(Func<LibraExpression, LibraExpression> transform, double duration)
+        private LibraRenderingContext CreateRenderingContext(MeasurementService measurementService) =>
+            // Static layout and transform animations must use the same fence mode, or fences jump
+            // between two different shapes when a transform finishes.
+            new(measurementService, BaseFont, _metrics, FenceRenderingMode.Procedural);
+
+        /// <summary>
+        /// Animates from the current expression to a new one. Renderables that belong to the same
+        /// expression nodes in both trees move and resize; the rest fade out or in. A transform that
+        /// starts while another is running finishes the running one first.
+        /// </summary>
+        public void TransformAnimate(LibraExpression newRoot, double duration, Action? onCompleted = null) =>
+            TransformAnimate(_ => newRoot, duration, onCompleted);
+
+        public void TransformAnimate(Func<LibraExpression, LibraExpression> transform, double duration, Action? onCompleted = null)
         {
             if (_state == ExpressionLayoutState.AnimatingTransform)
             {
-                Console.WriteLine("Cannot start a new transform animation while another is in progress.");
-                return;
+                Animations.ForceFinishAll();
+            }
+            if (_state == ExpressionLayoutState.Dirty)
+            {
+                UpdateRenderables(Slide?.MeasurementService
+                    ?? throw new InvalidOperationException("Slide must be set before transforming."));
             }
 
             _state = ExpressionLayoutState.AnimatingTransform;
             _rootAfterTransform = transform(_root);
 
-            var durationInFrames = AnimationContext.SecondsToFrames(duration);
-            var renderingContext = new LibraRenderingContext(Slide?.MeasurementService
-                ?? throw new InvalidOperationException("Slide must be set before transforming."), BaseFont,
-                _metrics);
+            var durationInFrames = Math.Max(1, AnimationContext.SecondsToFrames(duration));
+            var renderingContext = CreateRenderingContext(Slide?.MeasurementService
+                ?? throw new InvalidOperationException("Slide must be set before transforming."));
 
             LibraLayoutResult oldLayout = _root.Layout(renderingContext);
             LibraLayoutResult newLayout = _rootAfterTransform.Layout(renderingContext);
@@ -178,7 +228,11 @@ namespace Celarix.Starfall.Atria.Elements
                 Animations.CurrentFrameNumber,
                 durationInFrames,
                 BuildCompositeAnimation(allAnimations),
-                () => OnCompleted(newLayoutSize));
+                () =>
+                {
+                    OnCompleted(newLayoutSize);
+                    onCompleted?.Invoke();
+                });
             Animations.ScheduleAnimation(fixedDurationAnimation);
         }
 
@@ -222,6 +276,12 @@ namespace Celarix.Starfall.Atria.Elements
             var startBackgroundColor = oldRenderable.BackgroundColor;
             var endBackgroundColor = newRenderable.BackgroundColor;
 
+            // Text is drawn at its font size, not its bounds, so the font has to animate too or the
+            // glyphs keep their old size and then snap when the transform finishes.
+            var fontRenderable = oldRenderable as LibraFontRenderable;
+            var startFontSize = fontRenderable?.Font.Size;
+            var endFontSize = (newRenderable as LibraFontRenderable)?.Font.Size;
+
             return (progress) =>
             {
                 oldRenderable.Position = MathHelpers.Ease(
@@ -245,6 +305,12 @@ namespace Celarix.Starfall.Atria.Elements
                     startBackgroundColor,
                     endBackgroundColor,
                     progress);
+
+                if (fontRenderable != null && startFontSize is { } from && endFontSize is { } to && from != to)
+                {
+                    var eased = Easings.Land(progress);
+                    fontRenderable.Font = fontRenderable.Font.WithSize((float)(from + (to - from) * eased));
+                }
             };
         }
 
@@ -268,14 +334,6 @@ namespace Celarix.Starfall.Atria.Elements
                 {
                     animation(progress);
                 }
-
-                var scaledTotalBounds = new SRectF(SPointF.Zero, _layoutSize * ScaleFactor);
-                var anchoredPosition = scaledTotalBounds.GetEdgePoint(AnchoredPosition ?? Alignment.TopLeft);
-                var offset = Position - anchoredPosition;
-                Console.WriteLine($"Progress: {progress}, "
-                    + $"Layout Size: {_layoutSize}, "
-                    + $"Anchor Point: {anchoredPosition}, "
-                    + $"Offset: {offset}");
             };
         }
 
@@ -286,6 +344,10 @@ namespace Celarix.Starfall.Atria.Elements
             _rootAfterTransform = null;
             _layoutSize = newLayoutSize;
             _state = ExpressionLayoutState.Dirty;
+            if (Slide != null)
+            {
+                UpdateRenderables(Slide.MeasurementService);
+            }
         }
     }
 }
