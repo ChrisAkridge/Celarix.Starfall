@@ -44,14 +44,19 @@ namespace Celarix.Starfall.Libra.Renderables
             return new LibraPathRenderable(Key, clonedPathCommands, clonedPathStyle)
             {
                 Position = Position,
+                Size = Size,
+                Opacity = Opacity
             };
         }
 
-        public override void RenderAt(IRenderTarget target, SPointF position, double scaleFactor)
+        public override void RenderAt(IRenderTarget target, SPointF position, double scaleFactor, double opacity = 1d)
         {
-            var sPathCommands = LibraHelpers.ToSPathCommands(LibraHelpers.Translate(_pathCommands, position));
+            // Path commands are local to the renderable, so scale them before moving them into place.
+            var sPathCommands = LibraHelpers.ToSPathCommands(
+                LibraHelpers.Translate(LibraHelpers.Scale(_pathCommands, scaleFactor), position));
             var sPathStyle = _pathStyle.ToSPathStyle();
-            target.DrawPath(sPathCommands, sPathStyle.WithOpacity(Opacity));
+            sPathStyle = sPathStyle with { StrokeWidth = sPathStyle.StrokeWidth * scaleFactor };
+            target.DrawPath(sPathCommands, sPathStyle.WithOpacity(Opacity * opacity));
         }
 
         public LibraPathRenderable MirrorHorizontally(double width)
@@ -60,6 +65,8 @@ namespace Celarix.Starfall.Libra.Renderables
             return new LibraPathRenderable(Key, mirroredCommands, _pathStyle)
             {
                 Position = Position,
+                Size = Size,
+                Opacity = Opacity
             };
         }
 

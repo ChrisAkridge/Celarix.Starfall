@@ -50,7 +50,9 @@ namespace Celarix.Starfall.Libra.Renderables
             return clone;
         }
 
-        public abstract void RenderAt(IRenderTarget target, SPointF position, double scaleFactor);
+        /// <param name="opacity">Multiplies this renderable's own <see cref="Opacity"/>, so a container can fade
+        /// everything it draws.</param>
+        public abstract void RenderAt(IRenderTarget target, SPointF position, double scaleFactor, double opacity = 1d);
 
         public abstract LibraRenderable Clone();
     }

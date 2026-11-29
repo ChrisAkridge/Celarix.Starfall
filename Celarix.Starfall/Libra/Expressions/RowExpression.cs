@@ -56,7 +56,6 @@ namespace Celarix.Starfall.Libra.Expressions
 
                 var childMathAxisY = childLayouts[i].MathAxisY;
                 var requiredYOffset = aligningToMathAxisY - childMathAxisY;
-                Console.WriteLine($"Child {i} {Children[i].GetType().Name} MathAxisY: {childMathAxisY}, aligningToMathAxisY: {aligningToMathAxisY}, requiredYOffset: {requiredYOffset}");
                 childrenYOffsets[i] = requiredYOffset;
             }
 

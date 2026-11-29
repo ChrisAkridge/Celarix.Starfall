@@ -19,13 +19,14 @@ namespace Celarix.Starfall.Libra.Renderables
             return new LibraRectangleRenderable(Key, Size, ForegroundColor)
             {
                 Position = Position,
+                Opacity = Opacity
             };
         }
 
-        public override void RenderAt(IRenderTarget target, SPointF position, double scaleFactor)
+        public override void RenderAt(IRenderTarget target, SPointF position, double scaleFactor, double opacity = 1d)
         {
             var newBounds = new SRectF(position, Size * scaleFactor);
-            target.DrawRectangle(newBounds, ForegroundColor.WithOpacity(Opacity), SPaintStyle.Fill, SAngle.Zero);
+            target.DrawRectangle(newBounds, ForegroundColor.WithOpacity(Opacity * opacity), SPaintStyle.Fill, SAngle.Zero);
         }
     }
 }
