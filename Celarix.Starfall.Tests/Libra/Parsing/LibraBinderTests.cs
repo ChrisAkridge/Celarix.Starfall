@@ -47,6 +47,16 @@ public sealed class LibraBinderTests
     }
 
     [Fact]
+    public void Build_ApproxReservedOperator_BindsAlmostEqualTo()
+    {
+        var binary = Assert.IsType<BinaryExpression>(Build("x;approx y"));
+
+        Assert.Equal("≈", binary.Operator);
+        AssertText(binary.Left, "x");
+        AssertText(binary.Right, "y");
+    }
+
+    [Fact]
     public void Build_FractionReservedCallWithWrongArity_ThrowsBinderDiagnostic()
     {
         var exception = BuildThrows(";frac(x)");

@@ -64,5 +64,10 @@ namespace Celarix.Starfall.Libra
         public static BinaryExpression EqualByDef(LibraExpression left, LibraExpression right, string? id) => new("≝", left, right, FC, BC, id);
         public static BinaryExpression EqualByDef(LibraExpression left, LibraExpression right, SColor foregroundColor, SColor backgroundColor, string? id = null) =>
             new("≝", left, right, foregroundColor, backgroundColor, id);
+
+        public static BinaryExpression Approx(LibraExpression left, LibraExpression right) => new("≈", left, right, FC, BC);
+        public static BinaryExpression Approx(LibraExpression left, LibraExpression right, string? id) => new("≈", left, right, FC, BC, id);
+        public static BinaryExpression Approx(LibraExpression left, LibraExpression right, SColor foregroundColor, SColor backgroundColor, string? id = null) =>
+            new("≈", left, right, foregroundColor, backgroundColor, id);
     }
 }

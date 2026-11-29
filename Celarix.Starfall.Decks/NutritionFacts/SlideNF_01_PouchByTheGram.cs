@@ -11,8 +11,9 @@ namespace Celarix.Starfall.Decks.NutritionFacts
 {
     /// <summary>
     /// A snack pouch drops in and its Nutrition Facts panel lifts off. The serving size becomes a
-    /// readout, a balance compares the labeling ounce (28 g) with the real one (28.3495 g), and the
-    /// calories divide into an energy density of 5 Cal/g, which leads into an energy-density scale.
+    /// readout, a balance and a pair of bars compare the food labeling ounce (28 g) with the
+    /// avoirdupois ounce (28.3495 g), and the calories divide into an energy density of 5 Cal/g,
+    /// which is then marked on an energy-density scale.
     /// Every beat is a snapshot of the whole scene, so Advance animates from one snapshot to the next
     /// and Rewind jumps straight back to the previous one.
     /// </summary>
@@ -25,35 +26,41 @@ namespace Celarix.Starfall.Decks.NutritionFacts
             PanelLiftsOff,
             ServingSize,
             OneOunce,
+            RoughlyOneOunce,
             BalanceAppears,
             TrueOunceTips,
+            OunceBars,
             BalanceCollapses,
             CaloriesGlow,
             CaloriesJoin,
             CaloriesPerGramFraction,
             FiveCaloriesPerGram,
-            EnergyDensityScale
+            EnergyDensityScale,
+            DensityMarked
         }
 
         /// <summary>Everything about the scene that changes between beats, as plain numbers to interpolate.</summary>
         private sealed record SceneState(
             SPointF PouchCenter, double PouchScale, double PouchOpacity,
-            SPointF PanelCenter, double PanelScale, double PanelOpacity,
+            SPointF PanelCenter, double PanelScale, double PanelOpacity, double PanelRowReveal,
             double HighlightRow, double HighlightOpacity,
-            double ReadoutY, double ReadoutOpacity,
+            double ReadoutY, double ReadoutScale, double ReadoutOpacity,
             double BalanceScale, double BalanceOpacity, double BalanceTilt, double BalanceReveal,
             double CalloutOpacity,
-            double ScaleReveal)
+            double BarsGrow, double BarsOpacity,
+            double ScaleReveal, double MarkerProgress)
         {
             public static SceneState Lerp(SceneState a, SceneState b, double t) => new(
                 L(a.PouchCenter, b.PouchCenter, t), L(a.PouchScale, b.PouchScale, t), L(a.PouchOpacity, b.PouchOpacity, t),
                 L(a.PanelCenter, b.PanelCenter, t), L(a.PanelScale, b.PanelScale, t), L(a.PanelOpacity, b.PanelOpacity, t),
+                L(a.PanelRowReveal, b.PanelRowReveal, t),
                 L(a.HighlightRow, b.HighlightRow, t), L(a.HighlightOpacity, b.HighlightOpacity, t),
-                L(a.ReadoutY, b.ReadoutY, t), L(a.ReadoutOpacity, b.ReadoutOpacity, t),
+                L(a.ReadoutY, b.ReadoutY, t), L(a.ReadoutScale, b.ReadoutScale, t), L(a.ReadoutOpacity, b.ReadoutOpacity, t),
                 L(a.BalanceScale, b.BalanceScale, t), L(a.BalanceOpacity, b.BalanceOpacity, t),
                 L(a.BalanceTilt, b.BalanceTilt, t), L(a.BalanceReveal, b.BalanceReveal, t),
                 L(a.CalloutOpacity, b.CalloutOpacity, t),
-                L(a.ScaleReveal, b.ScaleReveal, t));
+                L(a.BarsGrow, b.BarsGrow, t), L(a.BarsOpacity, b.BarsOpacity, t),
+                L(a.ScaleReveal, b.ScaleReveal, t), L(a.MarkerProgress, b.MarkerProgress, t));
 
             private static double L(double a, double b, double t) => a + (b - a) * t;
             private static SPointF L(SPointF a, SPointF b, double t) => new(L(a.X, b.X, t), L(a.Y, b.Y, t));
@@ -65,6 +72,14 @@ namespace Celarix.Starfall.Decks.NutritionFacts
 
         private static readonly SColor _background = new(16, 20, 38, 255);
         private static readonly SColor _accent = new(255, 214, 64, 255);
+        private static readonly SColor _avoirdupoisBar = new(150, 200, 255, 255);
+        private static readonly SColor _labelingBar = new(255, 214, 64, 255);
+
+        /// <summary>The avoirdupois ounce, exactly.</summary>
+        private const double GramsPerOunce = 28.349523125d;
+
+        /// <summary>The readout's scale while it spells out the labeling ounce, so the long line fits.</summary>
+        private const double DefinitionReadoutScale = 0.6d;
         private static readonly SFont _readoutFont = new SFontFamily("Cambria Math", 96f);
         private static readonly SFont _calloutFont = new SFontFamily("Cambria Math", 44f);
 
@@ -113,9 +128,12 @@ namespace Celarix.Starfall.Decks.NutritionFacts
         // moves them instead of fading them out and back in.
         private readonly TextExpression _grams = Text("28 g", "grams");
         private readonly TextExpression _ounce = Text("1 oz", "ounce");
+        private readonly TextExpression _labelingOunce = Text("1 US food labeling ounce", "labelingOunce");
         private readonly TextExpression _calories = Text("140 Cal", "calories");
         private readonly TextExpression _density = Text("5 Cal/g", SColor.White, SColor.Transparent, "density");
         private readonly LibraExpression _gramsIsOunce;
+        private readonly LibraExpression _gramsNearOunce;
+        private readonly LibraExpression _gramsDefineLabelingOunce;
         private readonly LibraExpression _gramsAndCalories;
         private readonly LibraExpression _perGram;
         private readonly LibraExpression _perGramIsDensity;
@@ -127,6 +145,7 @@ namespace Celarix.Starfall.Decks.NutritionFacts
         private NutritionPanelElement _panel = null!;
         private BalanceElement _balance = null!;
         private EnergyDensityScaleElement _scale = null!;
+        private OunceBarsElement _bars = null!;
         private LibraElement _readout = null!;
         private LibraElement _callout = null!;
         private BasisPoint _readoutAnchor = null!;
@@ -135,6 +154,8 @@ namespace Celarix.Starfall.Decks.NutritionFacts
         public SlideNF_01_PouchByTheGram(AtriaRuntime runtime, SSizeF size) : base(runtime, size)
         {
             _gramsIsOunce = Equal(_grams, _ounce, "gramsIsOunce");
+            _gramsNearOunce = Approx(_grams, _ounce, "gramsNearOunce");
+            _gramsDefineLabelingOunce = EqualByDef(_grams, _labelingOunce, "gramsDefineLabelingOunce");
             _gramsAndCalories = Concat("gramsAndCalories", 1d, _grams, _calories);
             _perGram = Frac(_calories, _grams, "perGram");
             _perGramIsDensity = Equal(_perGram, _density, "perGramIsDensity");
@@ -144,8 +165,9 @@ namespace Celarix.Starfall.Decks.NutritionFacts
 
         public override string Notes =>
             "Advance plays each beat; Rewind jumps back a beat. Beats: empty stage, pouch drops in, panel lifts off, "
-            + "serving size, 1 oz, balance, true ounce tips the balance, balance collapses, calories, 140 Cal joins, "
-            + "140 Cal / 28 g, = 5 Cal/g, energy-density scale.";
+            + "serving size, = 1 oz, ≈ 1 oz, balance, the avoirdupois ounce tips the balance and 28 g ≝ 1 US food "
+            + "labeling ounce, ounce bars, balance collapses, calories, 140 Cal joins, 140 Cal / 28 g, = 5 Cal/g, "
+            + "energy-density scale, 5 Cal/g marked on it.";
 
         public override void Initialize()
         {
@@ -163,7 +185,20 @@ namespace Celarix.Starfall.Decks.NutritionFacts
             _scale = new EnergyDensityScaleElement("#energyDensityScale", _references)
             {
                 Origin = new SPointF(Size.Width * 0.42d, Size.Height * 0.8d),
-                Length = Size.Width * 0.46d
+                Length = Size.Width * 0.46d,
+                MarkerValue = 140d / 28d,
+                // The marker starts just under the readout's equals sign; the readout is centered on 0.22H here.
+                MarkerTopY = Size.Height * 0.22d + 60d
+            };
+
+            _bars = new OunceBarsElement("#ounceBars",
+            [
+                new("1 ounce", GramsPerOunce, _avoirdupoisBar),
+                new("1 US food labeling ounce", 28d, _labelingBar),
+            ])
+            {
+                Origin = new SPointF(Size.Width * 0.42d, Size.Height * 0.72d),
+                Length = Size.Width * 0.38d
             };
 
             _readoutAnchor = new BasisPoint(new SPointF(Size.Width * 0.66d, Size.Height * 0.3d), "#readoutAnchor");
@@ -179,13 +214,13 @@ namespace Celarix.Starfall.Decks.NutritionFacts
             _callout.AnchorCenterTo(_calloutAnchor);
 
             // Draw order: the pouch sits behind the panel.
-            Add([_pouch, _panel, _balance, _scale, _readoutAnchor, _readout, _calloutAnchor, _callout]);
+            Add([_pouch, _panel, _balance, _bars, _scale, _readoutAnchor, _readout, _calloutAnchor, _callout]);
             JumpTo(Beat.EmptyStage);
         }
 
         public override SlideAdvanceResult Advance()
         {
-            if (_beat == Beat.EnergyDensityScale) { return SlideAdvanceResult.CanAdvance; }
+            if (_beat == Beat.DensityMarked) { return SlideAdvanceResult.CanAdvance; }
             PlayTo(_beat + 1);
             return SlideAdvanceResult.InternalStateChanged;
         }
@@ -223,18 +258,39 @@ namespace Celarix.Starfall.Decks.NutritionFacts
                 _ => (0.8d, Easings.Smoothstep)
             };
 
-            // The energy-density scale traces and staggers on its own, slower clock.
-            var scaleSeconds = 2.6d;
+            // Staggered reveals run on their own, slower clocks; the main tween leaves them alone.
             Tween(seconds, easing, t =>
             {
-                var next = SceneState.Lerp(from, to, t) with { ScaleReveal = _scene.ScaleReveal };
+                var next = SceneState.Lerp(from, to, t) with
+                {
+                    PanelRowReveal = _scene.PanelRowReveal,
+                    BarsGrow = _scene.BarsGrow,
+                    ScaleReveal = _scene.ScaleReveal,
+                    MarkerProgress = _scene.MarkerProgress
+                };
                 Apply(_scene = next);
             });
+            if (from.PanelRowReveal != to.PanelRowReveal)
+            {
+                // The rows start sliding in as the panel is about to land.
+                Tween(1.8d, Easings.Linear, t => Apply(_scene = _scene with
+                {
+                    PanelRowReveal = Lerp(from.PanelRowReveal, to.PanelRowReveal, t)
+                }), delay: seconds * 0.6d);
+            }
+            if (from.BarsGrow != to.BarsGrow)
+            {
+                Tween(1.4d, Easings.Linear, t => Apply(_scene = _scene with { BarsGrow = Lerp(from.BarsGrow, to.BarsGrow, t) }));
+            }
             if (from.ScaleReveal != to.ScaleReveal)
             {
-                Tween(scaleSeconds, Easings.Linear, t => Apply(_scene = _scene with
+                Tween(3.2d, Easings.Linear, t => Apply(_scene = _scene with { ScaleReveal = Lerp(from.ScaleReveal, to.ScaleReveal, t) }));
+            }
+            if (from.MarkerProgress != to.MarkerProgress)
+            {
+                Tween(0.9d, Easings.Smoothstep, t => Apply(_scene = _scene with
                 {
-                    ScaleReveal = from.ScaleReveal + (to.ScaleReveal - from.ScaleReveal) * t
+                    MarkerProgress = Lerp(from.MarkerProgress, to.MarkerProgress, t)
                 }));
             }
 
@@ -245,16 +301,21 @@ namespace Celarix.Starfall.Decks.NutritionFacts
             }
         }
 
-        private void Tween(double seconds, Easing easing, Action<double> step)
+        private void Tween(double seconds, Easing easing, Action<double> step, double delay = 0d)
         {
             var frames = Math.Max(1, AnimationContext.SecondsToFrames(seconds));
-            Animations.ScheduleAnimation(Animations.StartNow(frames, p => step(easing(p))));
+            var delayFrames = Math.Max(0, AnimationContext.SecondsToFrames(delay));
+            Animations.ScheduleAnimation(Animations.StartIn(delayFrames, frames, p => step(easing(p))));
         }
+
+        private static double Lerp(double a, double b, double t) => a + (b - a) * t;
 
         private LibraExpression ReadoutFor(Beat beat) => beat switch
         {
             <= Beat.ServingSize => _grams,
-            <= Beat.TrueOunceTips => _gramsIsOunce,
+            Beat.OneOunce => _gramsIsOunce,
+            <= Beat.BalanceAppears => _gramsNearOunce,
+            <= Beat.OunceBars => _gramsDefineLabelingOunce,
             <= Beat.CaloriesGlow => _grams,
             Beat.CaloriesJoin => _gramsAndCalories,
             Beat.CaloriesPerGramFraction => _perGram,
@@ -270,8 +331,9 @@ namespace Celarix.Starfall.Decks.NutritionFacts
             var panelScale = Size.Height * 0.9d / _panel.BaseSize.Height;
 
             var panelOut = beat >= Beat.PanelLiftsOff;
-            var balanceShown = beat is Beat.BalanceAppears or Beat.TrueOunceTips;
-            var tipped = beat == Beat.TrueOunceTips;
+            var balanceShown = beat is Beat.BalanceAppears or Beat.TrueOunceTips or Beat.OunceBars;
+            var tipped = beat is Beat.TrueOunceTips or Beat.OunceBars;
+            var defining = beat is Beat.TrueOunceTips or Beat.OunceBars;
 
             return new SceneState(
                 PouchCenter: beat == Beat.EmptyStage ? hiddenPouch : panelOut ? restingPouch : landedPouch,
@@ -281,16 +343,21 @@ namespace Celarix.Starfall.Decks.NutritionFacts
                 PanelCenter: panelOut ? panelHome : landedPouch,
                 PanelScale: panelOut ? panelScale : panelScale * 0.3d,
                 PanelOpacity: panelOut ? 1d : 0d,
+                PanelRowReveal: panelOut ? 1d : 0d,
                 HighlightRow: beat >= Beat.CaloriesGlow ? CaloriesRow : ServingSizeRow,
                 HighlightOpacity: beat >= Beat.ServingSize ? 0.9d : 0d,
-                ReadoutY: beat == Beat.EnergyDensityScale ? Size.Height * 0.22d : Size.Height * 0.3d,
+                ReadoutY: beat >= Beat.EnergyDensityScale ? Size.Height * 0.22d : Size.Height * 0.3d,
+                ReadoutScale: defining ? DefinitionReadoutScale : 1d,
                 ReadoutOpacity: beat >= Beat.ServingSize ? 1d : 0d,
                 BalanceScale: balanceShown ? 1d : beat == Beat.BalanceCollapses ? 0.2d : 0.85d,
                 BalanceOpacity: balanceShown ? 1d : 0d,
                 BalanceTilt: tipped ? BalanceTiltDegrees : 0d,
                 BalanceReveal: tipped ? 1d : 0d,
-                CalloutOpacity: tipped ? 1d : 0d,
-                ScaleReveal: beat == Beat.EnergyDensityScale ? 1d : 0d);
+                CalloutOpacity: beat == Beat.TrueOunceTips ? 1d : 0d,
+                BarsGrow: beat == Beat.OunceBars ? 1d : 0d,
+                BarsOpacity: beat == Beat.OunceBars ? 1d : 0d,
+                ScaleReveal: beat >= Beat.EnergyDensityScale ? 1d : 0d,
+                MarkerProgress: beat == Beat.DensityMarked ? 1d : 0d);
         }
 
         private void Apply(SceneState scene)
@@ -304,9 +371,11 @@ namespace Celarix.Starfall.Decks.NutritionFacts
             _panel.Opacity = scene.PanelOpacity;
             _panel.HighlightRow = scene.HighlightRow;
             _panel.HighlightOpacity = scene.HighlightOpacity;
+            _panel.RowReveal = scene.PanelRowReveal;
 
             _readoutAnchor.Point = new SPointF(_readoutAnchor.Point.X, scene.ReadoutY);
             _readout.Opacity = scene.ReadoutOpacity;
+            _readout.ScaleFactor = scene.ReadoutScale;
 
             _balance.Scale = scene.BalanceScale;
             _balance.Opacity = scene.BalanceOpacity;
@@ -314,7 +383,11 @@ namespace Celarix.Starfall.Decks.NutritionFacts
             _balance.RightReveal = scene.BalanceReveal;
             _callout.Opacity = scene.CalloutOpacity;
 
+            _bars.Grow = scene.BarsGrow;
+            _bars.Opacity = scene.BarsOpacity;
+
             _scale.Reveal = scene.ScaleReveal;
+            _scale.MarkerProgress = scene.MarkerProgress;
         }
     }
 }
